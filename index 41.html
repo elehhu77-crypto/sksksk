@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>موصل SAS4 التجريبي</title>
+  <style>
+    :root{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;color:#14202b;background:#f3f6fa}
+    *{box-sizing:border-box} body{margin:0;padding:22px}
+    .wrap{max-width:760px;margin:30px auto;background:#fff;border:1px solid #e1e8f0;border-radius:18px;padding:24px;box-shadow:0 12px 35px #19324a12}
+    h1{margin:0 0 8px;font-size:25px}.sub{color:#617184;margin:0 0 22px;line-height:1.7}
+    label{display:block;font-weight:650;margin:14px 0 7px}
+    input{width:100%;padding:13px 14px;border:1px solid #ccd6e1;border-radius:10px;font-size:15px;direction:ltr;text-align:left}
+    button{border:0;border-radius:10px;padding:13px 18px;font-size:16px;font-weight:700;cursor:pointer}
+    .primary{background:#087eaf;color:white;width:100%;margin-top:20px}
+    .secondary{background:#e9f1f7;color:#17354a}
+    .note{background:#fff8e8;border:1px solid #f0d99b;border-radius:12px;padding:13px;line-height:1.7;color:#634b14;margin:18px 0}
+    .status{margin-top:18px;padding:14px;border-radius:10px;background:#f1f5f9;white-space:pre-wrap;line-height:1.7}
+    .ok{background:#eaf8ef;color:#155c31}.err{background:#fff0ef;color:#8b241c}
+    table{width:100%;border-collapse:collapse;margin-top:16px;font-size:14px}
+    th,td{padding:10px;border-bottom:1px solid #e5ebf1;text-align:right}
+    th{background:#f5f8fb}.muted{color:#718096;font-size:13px}
+    .hidden{display:none}
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <h1>موصل SAS Radius 4 التجريبي</h1>
+    <p class="sub">واجهة اختبار لعرض قائمة مستخدمي حساب Demo من خلال Supabase Edge Function.</p>
+
+    <div class="note">
+      <strong>تنبيه أمني:</strong> لا تدخل كلمة مرور SAS هنا. بيانات SAS تحفظ في Supabase Secrets،
+      والرمز الناتج من تسجيل الدخول يبقى داخل الخادم ولا يظهر في المتصفح.
+      هذه الصفحة لا تتصل بـ SAS مباشرة.
+    </div>
+
+    <label for="fnUrl">رابط Supabase Edge Function</label>
+    <input id="fnUrl" placeholder="https://PROJECT_REF.supabase.co/functions/v1/sas-users">
+
+    <label for="anonKey">Supabase anon / publishable key</label>
+    <input id="anonKey" placeholder="الصق المفتاح العام لمشروعك هنا" autocomplete="off">
+
+    <label for="count">عدد المستخدمين المطلوب عرضهم</label>
+    <input id="count" type="number" min="1" max="100" value="10">
+
+    <button class="primary" id="run">اختبار الاتصال وجلب المستخدمين</button>
+    <div id="status" class="status" role="status">جاهز. أدخل رابط الدالة ومفتاح Supabase العام، ثم اضغط زر الاختبار.</div>
+
+    <section id="results" class="hidden">
+      <h2>قائمة المستخدمين</h2>
+      <p id="total" class="muted"></p>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>اسم المستخدم</th><th>الاسم</th><th>الباقة</th><th>الحالة</th><th>تاريخ الانتهاء</th></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+      <button class="secondary" id="copy" style="margin-top:14px">نسخ النتائج JSON</button>
+    </section>
+    <p class="muted" style="margin-top:22px">الخادم التجريبي: https://demo4.sasradius.com — حساب الاختبار يدار من Secrets على Supabase.</p>
+  </main>
+<script>
+const $ = (id) => document.getElementById(id);
+let lastData = null;
+function showStatus(message, type="") {
+  $("status").textContent = message;
+  $("status").className = "status " + type;
+}
+function safe(v) { return v === null || v === undefined || v === "" ? "—" : String(v); }
+
+$("run").addEventListener("click", async () => {
+  const url = $("fnUrl").value.trim().replace(/\/+$/, "");
+  const key = $("anonKey").value.trim();
+  const count = Math.max(1, Math.min(100, Number($("count").value) || 10));
+  $("results").classList.add("hidden");
+  if (!url || !key) {
+    showStatus("أدخل رابط Edge Function ومفتاح Supabase العام أولاً.", "err");
+    return;
+  }
+  if (!/^https:\/\/[a-zA-Z0-9.-]+\/functions\/v1\/sas-users$/.test(url)) {
+    showStatus("تحقق من الرابط. يجب أن ينتهي بـ /functions/v1/sas-users وأن يستخدم HTTPS.", "err");
+    return;
+  }
+  $("run").disabled = true;
+  $("run").textContent = "جارٍ الاتصال...";
+  showStatus("جارٍ الاتصال بـ Supabase ثم SAS4...");
+  try {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "apikey": key,
+        "Authorization": "Bearer " + key
+      },
+      body: JSON.stringify({ count })
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || data.message || `HTTP ${response.status}`);
+    const users = Array.isArray(data.users) ? data.users : (Array.isArray(data.data?.data) ? data.data.data : []);
+    lastData = data;
+    $("rows").innerHTML = "";
+    for (const u of users) {
+      const tr = document.createElement("tr");
+      const profile = u.profile_details?.name || u.profile_name || u.profile || "—";
+      const status = u.online_status === 1 ? "متصل" : (u.online_status === 0 ? "غير متصل" : safe(u.enabled));
+      [safe(u.username), [u.firstname,u.lastname].filter(Boolean).join(" ") || "—", safe(profile), status, safe(u.expiration)]
+        .forEach(value => { const td=document.createElement("td"); td.textContent=value; tr.appendChild(td); });
+      $("rows").appendChild(tr);
+    }
+    $("total").textContent = `عدد النتائج: ${users.length} — الإجمالي حسب SAS: ${data.total ?? data.data?.total ?? "غير متاح"}`;
+    $("results").classList.remove("hidden");
+    showStatus("تم الاتصال بنجاح وجلب البيانات. رمز SAS بقي داخل الخادم ولم يتم كشفه للمتصفح.", "ok");
+  } catch (e) {
+    showStatus("تعذر جلب المستخدمين:\n" + e.message + "\n\nتحقق من نشر Edge Function وإضافة SAS_HOST وSAS_USERNAME وSAS_PASSWORD في Secrets.", "err");
+  } finally {
+    $("run").disabled = false;
+    $("run").textContent = "اختبار الاتصال وجلب المستخدمين";
+  }
+});
+$("copy").addEventListener("click", async () => {
+  if (!lastData) return;
+  await navigator.clipboard.writeText(JSON.stringify(lastData, null, 2));
+  showStatus("تم نسخ النتائج JSON.", "ok");
+});
+</script>
+</body>
+</html>
